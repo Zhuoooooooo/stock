@@ -1,15 +1,20 @@
 # 台股動能選股系統
 
-每天收盤後自動抓全市場日線資料 → 存入 SQLite → 跑動能策略 → 把觀察名單寄到 email。
+每天收盤後自動抓全市場日線資料 → 存入 SQLite → 跑動能策略 → 輸出觀察名單。
 全程使用免費公開資源,排程跑在 GitHub Actions(不用自己開機)。
+
+名單輸出在兩個地方:**Actions 執行 log** 與 repo 內的 **`latest_picks.md`**(在 GitHub 上點開即可看表格)。
 
 ## 流程
 
 ```
-證交所/櫃買 OpenAPI ──fetch.py──▶ SQLite(stocks.db) ──strategy.py──▶ 名單 ──notify.py──▶ Email
-                                         ▲
-                              GitHub Actions 每天 15:00 觸發 run_daily.py
+證交所/櫃買 OpenAPI ──fetch.py──▶ SQLite(stocks.db) ──strategy.py──▶ report.py
+                                         ▲                              │
+                              GitHub Actions 每天 15:00            終端機 log + latest_picks.md
+                              觸發 run_daily.py
 ```
+
+> 想改成寄 email 也行:`notify.py` 已備好(SMTP，相容 Gmail），把它接回 `run_daily.py` 並在 repo 設定 SMTP secrets 即可。
 
 ## 資料來源(免費、免金鑰)
 
@@ -37,7 +42,7 @@ python fetch.py                 # 抓今日資料進 DB
 python backfill.py              # (選用) 用 yfinance 回補約 3 個月歷史,讓策略立刻可算
 python strategy.py              # 印出今日入選名單(先不寄信)
 
-# 設好 .env(參考 .env.example)後跑完整流程
+# 跑完整流程(抓資料 → 選股 → 印出名單 + 產生 latest_picks.md)
 python run_daily.py
 ```
 
@@ -45,11 +50,12 @@ python run_daily.py
 
 ## 部署到 GitHub Actions
 
-1. 把這個資料夾推成一個 GitHub repo(`stocks.db` 會由流程自動建立並 commit 回來)。
-2. repo → Settings → Secrets and variables → Actions,新增:
-   `SMTP_HOST` `SMTP_PORT` `SMTP_USER` `SMTP_PASS` `MAIL_FROM` `MAIL_TO`
-   (Gmail 用「應用程式密碼」,見 `.env.example`)。
-3. Actions 頁面手動 **Run workflow** 測一次;之後每個交易日 15:00 自動執行。
+1. 把這個資料夾推成一個 GitHub repo(`stocks.db` 與 `latest_picks.md` 會由流程自動更新並 commit 回來)。
+2. Actions 頁面手動 **Run workflow** 測一次;之後每個交易日 15:00 自動執行。
+3. 看結果:Actions run 的 log,或 repo 內的 `latest_picks.md`。
+
+> 預設不寄信。若要 email 通知,把 `notify.py` 接回 `run_daily.py` 並在 Settings → Secrets 加
+> `SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS/MAIL_FROM/MAIL_TO`(Gmail 應用程式密碼,見 `.env.example`)。
 
 ## 注意
 
