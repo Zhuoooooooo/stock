@@ -5,16 +5,49 @@
 
 名單輸出在兩個地方:**Actions 執行 log** 與 repo 內的 **`latest_picks.md`**(在 GitHub 上點開即可看表格)。
 
-## 流程
+## 架構
+
+執行流程(資料怎麼流動):
 
 ```
-證交所/櫃買 OpenAPI ──fetch.py──▶ SQLite(stocks.db) ──strategy.py──▶ report.py
-                                         ▲                              │
-                              GitHub Actions 每天 15:00            終端機 log + latest_picks.md
-                              觸發 run_daily.py
+                       ┌──────────────────────────────────────┐
+   每天 15:00 排程  →  │            run_daily.py                │  ← 總指揮(orchestrator)
+   或手動執行          └──────────────────────────────────────┘
+                            │           │            │
+                ┌───────────┘           │            └────────────┐
+                ▼                        ▼                         ▼
+          fetch.py                  strategy.py                report.py
+   抓官方API當日全市場          讀DB算動能、篩選            印出名單 + 寫 latest_picks.md
+                │                        │                         │
+                ▼                        ▼                         │
+          ┌──────────────────────────────────────┐                │
+          │      db.py  (SQLite 存取層)           │ ◀──────────────┘
+          │      檔案：stocks.db                  │
+          └──────────────────────────────────────┘
+                ▲
+          config.py  ← 所有可調參數(均線天數、突破窗格、量能倍數…)被大家共用
 ```
 
-> 想改成寄 email 也行:`notify.py` 已備好(SMTP，相容 Gmail），把它接回 `run_daily.py` 並在 repo 設定 SMTP secrets 即可。
+各檔案職責:
+
+| 檔案 | 角色 | 負責什麼 |
+|------|------|---------|
+| `run_daily.py` | 總指揮 | 每日主流程入口:依序呼叫 fetch → strategy → report。Actions 與手動執行都跑這支 |
+| `fetch.py` | 抓資料 | 打證交所+櫃買官方 OpenAPI,把當日全市場開高低收量寫進 DB(含民國→西元、空值處理) |
+| `db.py` | 資料庫存取層 | 建表、寫入(冪等 upsert)、查詢。**唯一直接碰 SQLite 的地方**(日後換 MySQL 只改這支) |
+| `strategy.py` | 選股策略 | 從 DB 讀近期資料,算 MA5/MA20/量比/突破,套用條件並排序輸出名單 |
+| `report.py` | 輸出名單 | 名單印到終端機 + 產生 `latest_picks.md` |
+| `config.py` | 設定 | 集中所有參數:DB 路徑、API 網址、均線天數、突破窗格、量能倍數、過濾門檻 |
+| `backfill.py` | 一次性工具 | 用 yfinance 批次補歷史(暖機用),不在每日流程裡 |
+| `inspect_db.py` | 檢查工具 | 看 DB 概況/抽樣/健康檢查,核對資料正確性 |
+| `notify.py` | (備用) | SMTP 寄信,目前流程未用;要 email 通知再接回 |
+| `.github/workflows/daily.yml` | 排程設定 | 告訴 Actions「每交易日 15:00 跑 run_daily.py 並把結果 commit 回來」 |
+
+產出 / 資料檔(非程式):`stocks.db`(資料庫)、`latest_picks.md`(最新名單)、`requirements.txt`(套件清單)、`.env.example`(備用寄信變數範本)。
+
+設計重點:**單一職責**(改策略只動 strategy、換資料源只動 fetch)、**db.py 為唯一資料庫入口**、**config.py 集中參數**(調策略不用翻程式碼)。
+
+> 想改成寄 email 也行:`notify.py` 已備好(SMTP,相容 Gmail),把它接回 `run_daily.py` 並在 repo 設定 SMTP secrets 即可。
 
 ## 資料來源(免費、免金鑰)
 
