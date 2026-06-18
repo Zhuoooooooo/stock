@@ -40,3 +40,13 @@ MIN_AVG_TURNOVER = 50_000_000   # 近 N 日平均成交值（元）下限，剔�
                                 # 用 收盤 × 成交量 估算，不受資料來源缺「成交金額」影響
 
 MAX_RESULTS = 30          # 名單最多輸出幾檔
+
+
+# --- 吸籌埋伏策略（觀察池）---
+# 抓「主力默默布局、底部墊高、蓄勢但尚未突破」的標的。
+BOX_WINDOW = 30              # 箱型 / 整理回看天數
+BOX_MAX_RANGE_PCT = 25.0     # 箱體寬度上限 (箱頂-箱底)/箱底 %，超過視為已在趨勢、非整理
+FLAT_PRICE_PCT = 12.0        # 期間淨漲跌幅在 ±此 % 內才算「橫盤未發動」（搭配 OBV 背離）
+# VCP 波動收斂、OBV 上升、底部墊高 皆以斜率 / 區間比較判斷，無額外門檻參數
+ACC_MAX_RESULTS = 30
+# 流動性門檻沿用上方 MIN_CLOSE / MIN_VOLUME / TURNOVER_WINDOW / MIN_AVG_TURNOVER

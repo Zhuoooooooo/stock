@@ -1,0 +1,122 @@
+"""吸籌埋伏策略（觀察池）。
+
+抓「主力默默布局、底部墊高、波動收斂、蓄勢但尚未突破」的標的——
+也就是慢慢往箱型上緣前進、突破前的埋伏期。與 strategy.py 的「突破確認型」互補。
+
+入選需同時成立：
+
+  0. 流動性（剔除冷門股）：股價 ≥ 下限、今日量 ≥ 下限、近 N 日平均成交值 ≥ 門檻
+  1. 仍在箱內（尚未突破）：今日收盤 < 箱頂（過去 N 日最高），且箱體寬度 ≤ 上限（確為整理而非趨勢）
+  2. VCP 波動收斂：近半段的高低振幅 < 前半段（抴貨、振幅收斂）
+  3. OBV 量價背離：OBV(能量潮) 斜率 > 0 而股價橫盤（淨漲跌幅在 ±門檻內）→ 主力默默吃貨
+  4. 底部墊高：期間最低價序列斜率 > 0（higher lows，退守有守）
+
+依「箱體位置%(越靠上緣越前面)」排序——最接近突破、最值得盯的排最前。
+"""
+
+import numpy as np
+import pandas as pd
+
+import config
+import db
+from strategy import load_recent  # 共用資料載入
+
+COLUMNS = [
+    ("code", "代號"), ("name", "名稱"), ("market", "市場"),
+    ("close", "收盤"), ("箱位%", "箱位%"), ("箱寬%", "箱寬%"),
+    ("期間漲跌%", "期間漲跌%"), ("均量值(萬)", "均量值(萬)"),
+]
+
+
+def obv(close: pd.Series, volume: pd.Series) -> pd.Series:
+    """能量潮 OBV：收漲日加量、收跌日減量的累計。"""
+    direction = np.sign(close.diff().fillna(0))
+    return (direction * volume.fillna(0)).cumsum()
+
+
+def slope(y) -> float:
+    """以最小平方法求序列的線性斜率。"""
+    y = np.asarray(y, dtype=float)
+    x = np.arange(len(y))
+    return float(np.polyfit(x, y, 1)[0])
+
+
+def run():
+    lookback = config.BOX_WINDOW + config.TURNOVER_WINDOW + 10
+    df = load_recent(lookback)
+    if df.empty:
+        return None, []
+
+    latest = df["date"].max()
+    if config.ONLY_COMMON_STOCKS:
+        df = df[df["code"].str.fullmatch(r"\d{4}")]
+
+    min_history = config.BOX_WINDOW + 1
+    half = config.BOX_WINDOW // 2
+
+    picks = []
+    for code, g in df.sort_values("date").groupby("code"):
+        if len(g) < min_history:
+            continue
+        today = g.iloc[-1]
+        if today["date"] != latest:
+            continue
+        close = today["close"]
+        volume = today["volume"] or 0
+        if close is None or close <= 0:
+            continue
+
+        # 0. 流動性
+        turnover = (g["close"] * g["volume"]).tail(config.TURNOVER_WINDOW).mean()
+        if (close < config.MIN_CLOSE or volume < config.MIN_VOLUME
+                or pd.isna(turnover) or turnover < config.MIN_AVG_TURNOVER):
+            continue
+
+        win = g.tail(config.BOX_WINDOW)
+        box_high = win["high"].iloc[:-1].max()   # 不含今日的箱頂
+        box_low = win["low"].min()
+        if box_high <= box_low:
+            continue
+
+        # 1. 仍在箱內（尚未突破）+ 箱體須夠窄（整理而非趨勢）
+        box_range_pct = (box_high - box_low) / box_low * 100
+        if close >= box_high or box_range_pct > config.BOX_MAX_RANGE_PCT:
+            continue
+
+        # 2. VCP 波動收斂：近半段振幅 < 前半段
+        r_early = win["high"].iloc[:half].max() - win["low"].iloc[:half].min()
+        r_recent = win["high"].iloc[half:].max() - win["low"].iloc[half:].min()
+        vcp = r_recent < r_early
+
+        # 3. OBV 量價背離：OBV 上升而價格橫盤
+        obv_up = slope(obv(win["close"], win["volume"]).values) > 0
+        net_pct = (close / win["close"].iloc[0] - 1) * 100
+        flat = abs(net_pct) <= config.FLAT_PRICE_PCT
+
+        # 4. 底部墊高
+        higher_lows = slope(win["low"].values) > 0
+
+        if vcp and obv_up and flat and higher_lows:
+            names = g["name"].dropna()
+            name = names.iloc[-1] if not names.empty else code
+            pos = (close - box_low) / (box_high - box_low) * 100
+            picks.append({
+                "code": code,
+                "name": name,
+                "market": today["market"],
+                "close": round(close, 2),
+                "箱位%": round(pos, 1),
+                "箱寬%": round(box_range_pct, 1),
+                "期間漲跌%": round(net_pct, 1),
+                "均量值(萬)": round(turnover / 1e4),
+            })
+
+    picks.sort(key=lambda x: x["箱位%"], reverse=True)
+    return latest, picks[: config.ACC_MAX_RESULTS]
+
+
+if __name__ == "__main__":
+    date, picks = run()
+    print(f"資料日期 {date}，吸籌埋伏入選 {len(picks)} 檔")
+    for p in picks:
+        print(p)

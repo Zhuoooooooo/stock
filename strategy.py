@@ -25,6 +25,13 @@ import pandas as pd
 import config
 import db
 
+# 給 report 用的輸出欄位(key, 顯示名)
+COLUMNS = [
+    ("code", "代號"), ("name", "名稱"), ("market", "市場"),
+    ("close", "收盤"), ("突破幅度%", "突破幅度%"), ("動能20日%", "動能20日%"),
+    ("RSI", "RSI"), ("量比", "量比"), ("均量值(萬)", "均量值(萬)"), ("分數", "分數"),
+]
+
 
 def load_recent(lookback_days: int) -> pd.DataFrame:
     with db.connect() as conn:
