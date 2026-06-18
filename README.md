@@ -54,8 +54,35 @@ python run_daily.py
 2. Actions 頁面手動 **Run workflow** 測一次;之後每個交易日 15:00 自動執行。
 3. 看結果:Actions run 的 log,或 repo 內的 `latest_picks.md`。
 
+> ⚠️ **必做設定**:repo → Settings → Actions → General → **Workflow permissions** 選
+> **「Read and write permissions」**,否則 workflow 跑完無法把 `stocks.db` / `latest_picks.md` push 回 repo。
+
 > 預設不寄信。若要 email 通知,把 `notify.py` 接回 `run_daily.py` 並在 Settings → Secrets 加
 > `SMTP_HOST/SMTP_PORT/SMTP_USER/SMTP_PASS/MAIL_FROM/MAIL_TO`(Gmail 應用程式密碼,見 `.env.example`)。
+
+## 自動執行如何運作(無實體機器也能 commit)
+
+GitHub Actions 每次觸發時會**開一台臨時的雲端虛擬機(runner)**:
+`actions/checkout` 把 repo clone 進這台 VM → 在 VM 上跑 `run_daily.py` 寫入 `stocks.db` →
+用 GitHub 自動注入的 `GITHUB_TOKEN` 從 VM 把結果 `git push` 回 repo → 跑完 VM 銷毀。
+所以「實體位置」就是這台用完即丟的雲端 VM,你本機完全不參與。
+
+## 日常使用 / 資料同步
+
+- **雲端 DB**(GitHub 上的 `stocks.db`)由 Actions 每天自動更新;**本機 DB** 不會自動跟著變。
+- 想把雲端最新資料抓回本機:在本機資料夾執行 `git pull`。
+- ⚠️ **避免衝突**:`stocks.db` 是二進位檔。請**讓 Actions 當唯一更新者**,本機只 `git pull` 同步、
+  不要在本機 commit `stocks.db`(本機要測就跑 `python strategy.py` 只讀不 commit;
+  若本機 DB 被改動想還原,用 `git checkout stocks.db`)。
+
+## 檢查資料庫內容
+
+```bash
+python inspect_db.py          # 整體概況 + 抽樣 + 健康檢查(收盤<=0、高<低、重複鍵)
+python inspect_db.py 2330     # 某檔最近 10 筆,可上網對照當日收盤是否正確
+```
+
+也可用免費 GUI [DB Browser for SQLite](https://sqlitebrowser.org/) 開 `stocks.db` 直接瀏覽。
 
 ## 注意
 
