@@ -4,6 +4,8 @@
 Markdown 檔會被 GitHub Actions commit 回 repo,直接在 GitHub 上點開即可檢視。
 """
 
+import os
+
 
 def to_console(title, date, picks, columns):
     lines = [f"=== {title}　{date}　共 {len(picks)} 檔 ==="]
@@ -36,8 +38,22 @@ def to_markdown(title, date, picks, columns, note=""):
     return "\n".join(out)
 
 
-def write(title, date, picks, columns, filename, note=""):
-    print(to_console(title, date, picks, columns))
+def _save(filename, text):
+    parent = os.path.dirname(filename)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     with open(filename, "w", encoding="utf-8") as f:
-        f.write(to_markdown(title, date, picks, columns, note))
+        f.write(text)
+
+
+def write(title, date, picks, columns, filename, note=""):
+    """印到終端機 + 寫檔。"""
+    print(to_console(title, date, picks, columns))
+    _save(filename, to_markdown(title, date, picks, columns, note))
     print(f"[report] 已寫入 {filename}\n")
+
+
+def save_markdown(title, date, picks, columns, filename, note=""):
+    """只寫檔、不印(供每日存檔用)。"""
+    _save(filename, to_markdown(title, date, picks, columns, note))
+    print(f"[report] 已存檔 {filename}")

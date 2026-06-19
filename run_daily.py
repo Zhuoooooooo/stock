@@ -40,6 +40,14 @@ def main():
     report.write("🕵️ 吸籌埋伏名單（觀察池）", date2, watch, accumulation.COLUMNS,
                  "latest_watchlist.md",
                  note="箱型整理 + 波動收斂(VCP) + OBV 量價背離 + 底部墊高，尚未突破、宜盯盤等訊號。")
+
+    # 每日存檔（帶日期、永久保留，可逐日回顧；latest_*.md 仍為最新指標）
+    if date:
+        report.save_markdown("📈 動能突破名單", date, picks, strategy.COLUMNS,
+                             f"history/{date}-picks.md")
+    if date2:
+        report.save_markdown("🕵️ 吸籌埋伏名單", date2, watch, accumulation.COLUMNS,
+                             f"history/{date2}-watchlist.md")
     return 0
 
 
