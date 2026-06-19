@@ -12,6 +12,8 @@ import sys
 import fetch
 import strategy
 import accumulation
+import marks
+import db
 import report
 
 
@@ -23,11 +25,18 @@ def main():
         return 1
 
     date, picks = strategy.run()
+    date2, watch = accumulation.run()
+
+    # 依歷史標註（須在寫入今日入選之前計算），再記錄今日入選
+    marks.enrich(picks, watch)
+    db.record_picks(date, "breakout", [p["code"] for p in picks])
+    db.record_picks(date2, "accumulation", [p["code"] for p in watch])
+
     report.write("📈 動能突破名單（出手池）", date, picks, strategy.COLUMNS,
                  "latest_picks.md",
-                 note="突破 20 日高 + 放量 + 多頭排列 + 動能(ROC/RSI)，已確認、可出手。")
+                 note="突破 20 日高 + 放量 + 多頭排列 + 動能(ROC/RSI)，已確認、可出手。"
+                      "標記 ⭐埋伏轉突破 = 該檔近期曾在觀察池、今日突破。")
 
-    date2, watch = accumulation.run()
     report.write("🕵️ 吸籌埋伏名單（觀察池）", date2, watch, accumulation.COLUMNS,
                  "latest_watchlist.md",
                  note="箱型整理 + 波動收斂(VCP) + OBV 量價背離 + 底部墊高，尚未突破、宜盯盤等訊號。")
