@@ -1,10 +1,10 @@
 name: daily-tw-stock-screener
 
-# 台北 15:00（收盤後）= UTC 07:00，週一到週五。
+# 台北 06:30（隔日早晨，API 約 05:20 批次發布前一交易日資料）= UTC 前日 22:30，週一到週五。
 # 註：GitHub 排程可能延遲數分鐘；假日 API 回傳前一交易日資料，重跑為冪等。
 on:
   schedule:
-    - cron: "0 10 * * 1-5"
+    - cron: "30 22 * * 1-5"
   workflow_dispatch: {}   # 允許手動觸發
 
 permissions:
