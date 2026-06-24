@@ -18,11 +18,16 @@ import report
 
 
 def main():
+    db.init_db()
+    prev_date = db.latest_date()
     n, data_date = fetch.fetch_all()
     print(f"[fetch] 寫入 {n} 筆，資料日期 = {data_date}")
     if not data_date:
         print("[stop] 沒抓到任何資料，結束。")
         return 1
+    if data_date == prev_date:
+        print(f"[skip] API 仍回傳舊資料 ({data_date})，今日尚未更新，跳過選股。")
+        return 0
 
     date, picks = strategy.run()
     date2, watch = accumulation.run()
