@@ -3,10 +3,27 @@
 兩個端點都免金鑰、免費，且一次回傳當天所有個股，不需逐檔呼叫。
 """
 
+import time
+
 import requests
 
 import config
 import db
+
+
+def _get_json(url):
+    """GET url 並回傳 JSON；失敗時依 config 設定重試幾次（官方 API 偶爾會暫時性失敗）。"""
+    last_err = None
+    for attempt in range(1, config.HTTP_RETRIES + 1):
+        try:
+            r = requests.get(url, timeout=config.HTTP_TIMEOUT)
+            r.raise_for_status()
+            return r.json()
+        except Exception as e:
+            last_err = e
+            if attempt < config.HTTP_RETRIES:
+                time.sleep(config.HTTP_RETRY_DELAY)
+    raise last_err
 
 
 def roc_to_iso(roc: str) -> str:
@@ -38,10 +55,8 @@ def _int(v):
 
 def fetch_twse():
     """上市（TWSE）。"""
-    r = requests.get(config.TWSE_URL, timeout=config.HTTP_TIMEOUT)
-    r.raise_for_status()
     rows = []
-    for d in r.json():
+    for d in _get_json(config.TWSE_URL):
         rows.append({
             "date": roc_to_iso(d["Date"]),
             "code": d["Code"].strip(),
@@ -59,10 +74,8 @@ def fetch_twse():
 
 def fetch_tpex():
     """上櫃（TPEx）。"""
-    r = requests.get(config.TPEX_URL, timeout=config.HTTP_TIMEOUT)
-    r.raise_for_status()
     rows = []
-    for d in r.json():
+    for d in _get_json(config.TPEX_URL):
         rows.append({
             "date": roc_to_iso(d["Date"]),
             "code": d["SecuritiesCompanyCode"].strip(),

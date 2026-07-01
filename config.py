@@ -9,6 +9,8 @@ DB_PATH = os.environ.get("DB_PATH", "stocks.db")
 TWSE_URL = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
 TPEX_URL = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"
 HTTP_TIMEOUT = 30
+HTTP_RETRIES = 3          # 官方 API 偶爾會暫時性失敗，失敗後重試次數
+HTTP_RETRY_DELAY = 5      # 每次重試前等待秒數
 
 # --- 選股範圍 ---
 # 只看 4 位數代號的普通股（排除 ETF 00xx、權證、特別股等）。設 False 則全收。
