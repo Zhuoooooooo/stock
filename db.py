@@ -1,26 +1,16 @@
-"""SQLite 存取層：建表與寫入日線資料。"""
+"""SQLite 存取層：只放小的「每日選股歷史」表（pick_history）。
+
+歷史價量資料（daily_price）已改用 Parquet + DuckDB，見 prices.py。
+trading_days() 委派給 prices.py，讓 marks.py 不用改。
+"""
 
 import sqlite3
 from contextlib import contextmanager
 
 import config
+import prices
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS daily_price (
-    date    TEXT    NOT NULL,   -- ISO 日期 'YYYY-MM-DD'
-    code    TEXT    NOT NULL,   -- 股票代號
-    name    TEXT,
-    market  TEXT,               -- 'TWSE'(上市) 或 'TPEx'(上櫃)
-    open    REAL,
-    high    REAL,
-    low     REAL,
-    close   REAL,
-    volume  INTEGER,            -- 成交量（股）
-    amount  INTEGER,            -- 成交金額（元）
-    PRIMARY KEY (date, code)
-);
-CREATE INDEX IF NOT EXISTS idx_code_date ON daily_price(code, date);
-
 -- 每日選股結果歷史，用來標註「反覆出現」與「觀察轉突破」
 CREATE TABLE IF NOT EXISTS pick_history (
     date      TEXT NOT NULL,   -- 入選日期
@@ -47,27 +37,13 @@ def init_db():
         conn.executescript(SCHEMA)
 
 
-def upsert_rows(rows):
-    """rows: list of dict（欄位同 daily_price）。以 (date, code) 為主鍵覆蓋寫入。"""
-    if not rows:
-        return 0
-    sql = """
-        INSERT INTO daily_price (date, code, name, market, open, high, low, close, volume, amount)
-        VALUES (:date, :code, :name, :market, :open, :high, :low, :close, :volume, :amount)
-        ON CONFLICT(date, code) DO UPDATE SET
-            name=COALESCE(excluded.name, name), market=COALESCE(excluded.market, market),
-            open=excluded.open, high=excluded.high, low=excluded.low, close=excluded.close,
-            volume=excluded.volume, amount=excluded.amount
-    """
-    with connect() as conn:
-        conn.executemany(sql, rows)
-    return len(rows)
-
-
 def latest_date():
-    with connect() as conn:
-        cur = conn.execute("SELECT MAX(date) FROM daily_price")
-        return cur.fetchone()[0]
+    return prices.latest_date()
+
+
+def trading_days(limit):
+    """最近 N 個交易日（由新到舊）。"""
+    return prices.trading_days(limit)
 
 
 # --- 選股歷史(供標註用) ---
@@ -81,14 +57,6 @@ def record_picks(date, list_type, codes):
             "INSERT OR IGNORE INTO pick_history (date, code, list_type) VALUES (?, ?, ?)",
             [(date, c, list_type) for c in codes],
         )
-
-
-def trading_days(limit):
-    """最近 N 個交易日（由新到舊）。"""
-    with connect() as conn:
-        return [r[0] for r in conn.execute(
-            "SELECT DISTINCT date FROM daily_price ORDER BY date DESC LIMIT ?", (limit,)
-        )]
 
 
 def code_pick_dates(code, list_type, limit=120):

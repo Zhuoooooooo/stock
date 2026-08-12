@@ -23,7 +23,7 @@
 import pandas as pd
 
 import config
-import db
+import prices
 
 # 給 report 用的輸出欄位(key, 顯示名)
 COLUMNS = [
@@ -35,19 +35,8 @@ COLUMNS = [
 
 
 def load_recent(lookback_days: int) -> pd.DataFrame:
-    with db.connect() as conn:
-        dates = pd.read_sql(
-            "SELECT DISTINCT date FROM daily_price ORDER BY date DESC LIMIT ?",
-            conn, params=(lookback_days,),
-        )["date"].tolist()
-        if not dates:
-            return pd.DataFrame()
-        placeholders = ",".join("?" * len(dates))
-        df = pd.read_sql(
-            f"SELECT * FROM daily_price WHERE date IN ({placeholders})",
-            conn, params=dates,
-        )
-    return df
+    """最近 N 個交易日的所有列（改讀 Parquet，見 prices.py）。"""
+    return prices.load_recent(lookback_days)
 
 
 def rsi(close: pd.Series, period: int) -> float:
