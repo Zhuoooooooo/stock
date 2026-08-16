@@ -8,34 +8,50 @@
 
 ## 架構
 
-執行流程(資料怎麼流動):
+執行流程(資料怎麼流動,橘色 = 會離開 private repo、公開給朋友看的部分):
 
+```mermaid
+flowchart TD
+    trigger["⏰ GitHub Actions<br/>排程 / 手動觸發"] --> fetch
+
+    subgraph runner["run_daily.py + publish_site.py — 同一台臨時 Runner VM"]
+        fetch["fetch.py<br/>打 TWSE + TPEx 官方 API"] --> prices["prices.py<br/>寫入 data/prices/&#123;YYYY-MM&#125;.parquet"]
+        prices --> strategy["strategy.py・accumulation.py<br/>DuckDB 讀近 30 個交易日"]
+        strategy --> marks["marks.py<br/>查／寫 stocks.db 的 pick_history"]
+        marks --> report["report.py<br/>輸出 latest_*.md、history/*.md"]
+        report --> publish["publish_site.py<br/>轉成 site/ 靜態頁"]
+    end
+
+    publish -->|"git commit + push"| repo
+
+    subgraph repo["Zhuoooooooo/stock — private repo"]
+        direction LR
+        priv["永遠留在 private<br/>config.py・策略程式碼<br/>data/prices/*.parquet<br/>stocks.db"]
+        pub["site/ — 唯一公開內容"]
+    end
+
+    pub -->|"Cloudflare GitHub App<br/>偵測到 push"| cf["Cloudflare Pages<br/>自動 build site/ 目錄"]
+    cf -->|發佈| url["https://xxx.pages.dev<br/>朋友打開瀏覽器就能看"]
+
+    style pub fill:#f0dcc4,stroke:#b8672a,color:#7a4419
+    style cf fill:#f0dcc4,stroke:#b8672a,color:#7a4419
+    style url fill:#f0dcc4,stroke:#b8672a,color:#7a4419
 ```
-                       ┌──────────────────────────────────────┐
-   每天 15:00 排程  →  │            run_daily.py                │  ← 總指揮(orchestrator)
-   或手動執行          └──────────────────────────────────────┘
-                            │           │            │
-                ┌───────────┘           │            └────────────┐
-                ▼                        ▼                         ▼
-          fetch.py                  strategy.py                report.py
-   抓官方API當日全市場          讀歷史資料算動能、篩選        印出名單 + 寫 latest_picks.md
-                │                        │                         │
-                ▼                        ▼                         │
-          ┌──────────────────────────────────────┐                │
-          │  prices.py（Parquet + DuckDB 存取層）  │ ◀──────────────┘
-          │  檔案：data/prices/{YYYY-MM}.parquet   │
-          └──────────────────────────────────────┘
-                │
-                ▼ (只有選股歷史標記走這條)
-          ┌──────────────────────────────────────┐
-          │      db.py  (SQLite，僅 pick_history) │
-          │      檔案：stocks.db                  │
-          └──────────────────────────────────────┘
-                ▲
-          config.py  ← 所有可調參數(均線天數、突破窗格、量能倍數…)被大家共用
 
-  run_daily.py 之後（另一個 Actions 步驟）：
-          publish_site.py  讀 latest_*.md / history/*.md → 產生 site/ → Cloudflare Pages 自動發佈
+`data/prices/` 按月分割,只有「當月」的檔案會被每天覆寫,已結束的月份永遠凍結,git 歷史才不會被逐日重寫的大檔案塞爆:
+
+```mermaid
+flowchart LR
+    subgraph frozen["已結束月份 — 檔案凍結,不再被寫入"]
+        direction LR
+        m1["2026-04.parquet"]
+        m2["2026-05.parquet"]
+        m3["2026-06.parquet"]
+        m4["2026-07.parquet"]
+    end
+    m5["2026-08.parquet<br/>本月 — 每天覆寫"]
+
+    style m5 fill:#f0dcc4,stroke:#b8672a,color:#7a4419
 ```
 
 各檔案職責:
