@@ -9,6 +9,7 @@ import requests
 
 import config
 import db
+import prices
 
 
 def _get_json(url):
@@ -92,7 +93,7 @@ def fetch_tpex():
 
 
 def fetch_all():
-    """抓上市 + 上櫃，寫入資料庫，回傳 (筆數, 資料日期)。"""
+    """抓上市 + 上櫃，寫入 Parquet，回傳 (筆數, 資料日期)。"""
     db.init_db()
     rows = []
     for source in (fetch_twse, fetch_tpex):
@@ -102,7 +103,7 @@ def fetch_all():
             print(f"[warn] {source.__name__} 失敗：{e}")
     # 只留有收盤價的資料
     rows = [r for r in rows if r["close"] is not None]
-    n = db.upsert_rows(rows)
+    n = prices.upsert(rows)
     data_date = max((r["date"] for r in rows), default=None)
     return n, data_date
 

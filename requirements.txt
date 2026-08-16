@@ -1,4 +1,6 @@
 requests>=2.31
 pandas>=2.0
+duckdb>=1.0
+pyarrow>=16
 # 選用：歷史資料回補（首次啟動時讓策略立刻有足夠天數可算）
 yfinance>=0.2.40
