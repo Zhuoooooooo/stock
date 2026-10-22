@@ -53,6 +53,7 @@ MAX_RESULTS = 30          # 名單最多輸出幾檔
 BOX_WINDOW = 30              # 箱型 / 整理回看天數
 BOX_MAX_RANGE_PCT = 25.0     # 箱體寬度上限 (箱頂-箱底)/箱底 %，超過視為已在趨勢、非整理
 FLAT_PRICE_PCT = 12.0        # 期間淨漲跌幅在 ±此 % 內才算「橫盤未發動」（搭配 OBV 背離）
-# VCP 波動收斂、OBV 上升、底部墊高 皆以斜率 / 區間比較判斷，無額外門檻參數
+VCP_VOL_RATIO = 0.90         # 近半段均量需 < 前半段均量 × 此倍數（量縮整理確認）
+MIN_HIGHER_LOW_SLOPE = 0.0   # 底部墊高標準化日斜率下限（% / 日），> 0 代表低點持續墊高
 ACC_MAX_RESULTS = 30
 # 流動性門檻沿用上方 MIN_CLOSE / MIN_VOLUME / TURNOVER_WINDOW / MIN_AVG_TURNOVER

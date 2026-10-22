@@ -44,7 +44,7 @@ def main():
 
     report.write("🕵️ 吸籌埋伏名單（觀察池）", date2, watch, accumulation.COLUMNS,
                  "latest_watchlist.md",
-                 note="箱型整理 + 波動收斂(VCP) + OBV 量價背離 + 底部墊高，尚未突破、宜盯盤等訊號。")
+                 note="箱型整理 + 波動收斂(VCP量縮) + OBV 量價背離 + 底部墊高，尚未突破、宜盯盤等訊號；🤫量縮蓄勢 = 近期成交量縮25%以上、浮額洗淨。")
 
     # 每日存檔（帶日期、永久保留，可逐日回顧；latest_*.md 仍為最新指標）
     if date:

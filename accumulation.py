@@ -7,9 +7,9 @@
 
   0. 流動性（剔除冷門股）：股價 ≥ 下限、今日量 ≥ 下限、近 N 日平均成交值 ≥ 門檻
   1. 仍在箱內（尚未突破）：今日收盤 < 箱頂（過去 N 日最高），且箱體寬度 ≤ 上限（確為整理而非趨勢）
-  2. VCP 波動收斂：近半段的高低振幅 < 前半段（抴貨、振幅收斂）
+  2. VCP 價量收斂：近半段振幅 < 前半段（振幅收斂）且 近半段均量 < 前半段均量（量縮籌碼沉澱）
   3. OBV 量價背離：OBV(能量潮) 斜率 > 0 而股價橫盤（淨漲跌幅在 ±門檻內）→ 主力默默吃貨
-  4. 底部墊高：期間最低價序列斜率 > 0（higher lows，退守有守）
+  4. 底部墊高：期間標準化最低價序列斜率 > 0（higher lows，消除高低價股量級差異）
 
 依「箱體位置%(越靠上緣越前面)」排序——最接近突破、最值得盯的排最前。
 """
@@ -87,7 +87,11 @@ def run():
         # 2. VCP 波動收斂：近半段振幅 < 前半段
         r_early = win["high"].iloc[:half].max() - win["low"].iloc[:half].min()
         r_recent = win["high"].iloc[half:].max() - win["low"].iloc[half:].min()
-        vcp = r_recent < r_early
+        vcp_price = r_recent < r_early
+        vol_early = win["volume"].iloc[:half].mean()
+        vol_recent = win["volume"].iloc[half:].mean()
+        vcp_vol = (vol_early > 0) and (vol_recent <= vol_early * config.VCP_VOL_RATIO)
+        vcp = vcp_price and vcp_vol
 
         # 3. OBV 量價背離：OBV 上升而價格橫盤
         obv_up = slope(obv(win["close"], win["volume"]).values) > 0
@@ -95,7 +99,11 @@ def run():
         flat = abs(net_pct) <= config.FLAT_PRICE_PCT
 
         # 4. 底部墊高
-        higher_lows = slope(win["low"].values) > 0
+        first_low = win["low"].iloc[0]
+        if first_low <= 0:
+            continue
+        norm_lows = (win["low"].values / first_low - 1) * 100
+        higher_lows = slope(norm_lows) > config.MIN_HIGHER_LOW_SLOPE
 
         if vcp and obv_up and flat and higher_lows:
             names = g["name"].dropna()
@@ -110,6 +118,7 @@ def run():
                 "箱寬%": round(box_range_pct, 1),
                 "期間漲跌%": round(net_pct, 1),
                 "均量值(萬)": round(turnover / 1e4),
+                "標記": "🤫量縮蓄勢" if (vol_early > 0 and vol_recent <= vol_early * 0.75) else "",
             })
 
     picks.sort(key=lambda x: x["箱位%"], reverse=True)
