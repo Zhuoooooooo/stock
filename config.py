@@ -22,6 +22,10 @@ ONLY_COMMON_STOCKS = True
 BREAKOUT_WINDOW = 20      # 今日收盤需 > 過去 N 日最高價
 VOLUME_MA = 5             # 量能均線天數
 VOLUME_MULTIPLIER = 1.5   # 今日量需 > N 日均量 × 此倍數（突破當天要放量）
+VOLUME_WARN_MULTIPLIER = 4.0  # 今日量比大於此倍數時打上爆量出貨警示
+MIN_BAR_STRENGTH = 0.65   # K 棒收盤強弱比 (close - low) / (high - low)，排除長上影線
+SWEET_SPOT_MAX = 3.5      # 突破幅度在此 % 以內為起漲甜蜜點（給予高分）
+OVERBOUGHT_THRESHOLD = 6.0 # 突破幅度超過此 % 視為延伸過度（給予追高扣分）
 
 # 趨勢確認（多頭排列）
 MA_SHORT = 5              # 短均線

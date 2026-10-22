@@ -40,7 +40,7 @@ def main():
     report.write("📈 動能突破名單（出手池）", date, picks, strategy.COLUMNS,
                  "latest_picks.md",
                  note="突破 20 日高 + 放量 + 多頭排列 + 動能(ROC/RSI)，已確認、可出手。"
-                      "標記 ⭐埋伏轉突破 = 該檔近期曾在觀察池、今日突破。")
+                      "標記 ⭐埋伏轉突破 = 該檔近期曾在觀察池、今日突破；🎯起漲點 = 剛突破<=3.5%起漲甜蜜區；⚠️爆量 = 量比>=4倍防當沖倒貨；⚠️追高 = 突破>6%延伸區。")
 
     report.write("🕵️ 吸籌埋伏名單（觀察池）", date2, watch, accumulation.COLUMNS,
                  "latest_watchlist.md",

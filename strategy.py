@@ -98,7 +98,18 @@ def run():
 
         # --- A. 區間突破 ---
         breakout = close > prior_high
+        vol_ratio = round(volume / vol_ma, 2) if vol_ma else 0.0
         volume_surge = bool(vol_ma) and volume > vol_ma * config.VOLUME_MULTIPLIER
+        # --- K 棒實體收高過濾（排除長上影線與倒貨黑 K）---
+        open_p = today["open"] if pd.notna(today.get("open")) else close
+        high = today["high"] if pd.notna(today.get("high")) else close
+        low = today["low"] if pd.notna(today.get("low")) else close
+        bar_range = high - low
+        if bar_range > 0:
+            bar_strength = (close - low) / bar_range
+            bar_ok = (close >= open_p) and (bar_strength >= config.MIN_BAR_STRENGTH)
+        else:
+            bar_ok = True
         # --- B. 趨勢 ---
         uptrend = close > ma_long and ma_short > ma_long
         # --- C. 動能 ---
@@ -106,10 +117,28 @@ def run():
         rsi_ok = (not pd.isna(rsi_val)
                   and config.MIN_RSI < rsi_val < config.MAX_RSI)
 
-        if breakout and volume_surge and uptrend and momentum and rsi_ok:
+        if breakout and volume_surge and uptrend and momentum and rsi_ok and bar_ok:
             names = g["name"].dropna()
             name = names.iloc[-1] if not names.empty else code
             breakout_pct = (close / prior_high - 1) * 100
+
+            # --- 量比與追高警示標籤 ---
+            tags = []
+            if vol_ratio >= config.VOLUME_WARN_MULTIPLIER:
+                tags.append("⚠️爆量")
+
+            # --- 評分機制：兼顧動能強度與買點安全性（防追高懲罰）---
+            base_score = min(max(roc, 0.0), 30.0)
+            if breakout_pct <= config.SWEET_SPOT_MAX:
+                entry_score = 12.0 - (breakout_pct * 0.5)
+                tags.append("🎯起漲點")
+            elif breakout_pct <= config.OVERBOUGHT_THRESHOLD:
+                entry_score = 6.0
+            else:
+                entry_score = 6.0 - (breakout_pct - config.OVERBOUGHT_THRESHOLD) * 2.0
+                tags.append("⚠️追高")
+
+            final_score = round(base_score + entry_score, 2)
             picks.append({
                 "code": code,
                 "name": name,
@@ -118,9 +147,10 @@ def run():
                 "突破幅度%": round(breakout_pct, 2),
                 "動能20日%": round(roc, 2),
                 "RSI": round(rsi_val, 1),
-                "量比": round(volume / vol_ma, 2),
+                "量比": vol_ratio,
                 "均量值(萬)": round(turnover / 1e4),
-                "分數": round(breakout_pct + roc, 2),
+                "分數": final_score,
+                "標記": " ".join(tags),
             })
 
     picks.sort(key=lambda x: x["分數"], reverse=True)

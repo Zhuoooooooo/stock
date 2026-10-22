@@ -21,12 +21,16 @@ def enrich(breakout, accumulation):
     tdays = db.trading_days(WINDOW + 5)  # 由新到舊,tdays[0] = 今日
     if not tdays:
         for p in breakout + accumulation:
-            p["標記"] = ""
+            p["標記"] = p.get("標記", "")
         return
     for p in breakout:
-        p["標記"] = _mark(p["code"], "breakout", tdays, transition_from="accumulation")
+        extra = p.get("標記", "")
+        mark = _mark(p["code"], "breakout", tdays, transition_from="accumulation")
+        p["標記"] = f"{mark} {extra}".strip() if extra else mark
     for p in accumulation:
-        p["標記"] = _mark(p["code"], "accumulation", tdays)
+        extra = p.get("標記", "")
+        mark = _mark(p["code"], "accumulation", tdays)
+        p["標記"] = f"{mark} {extra}".strip() if extra else mark
 
 
 def _mark(code, list_type, tdays, transition_from=None):
