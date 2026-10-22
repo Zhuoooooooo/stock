@@ -141,7 +141,7 @@ def latest_date():
     if not has_data():
         return None
     pattern = glob_pattern()
-    row = duckdb.sql(f"SELECT MAX(date) FROM read_parquet('{pattern}', union_by_name=True)").fetchone()
+    row = duckdb.execute(f"SELECT MAX(date) FROM read_parquet('{pattern}', union_by_name=True)").fetchone()
     return row[0] if row else None
 
 
@@ -158,7 +158,7 @@ def earliest_date():
     if not has_data():
         return None
     pattern = glob_pattern()
-    row = duckdb.sql(f"SELECT MIN(date) FROM read_parquet('{pattern}', union_by_name=True)").fetchone()
+    row = duckdb.execute(f"SELECT MIN(date) FROM read_parquet('{pattern}', union_by_name=True)").fetchone()
     return row[0] if row else None
 
 
@@ -166,4 +166,4 @@ def row_count():
     if not has_data():
         return 0
     pattern = glob_pattern()
-    return duckdb.sql(f"SELECT COUNT(*) FROM read_parquet('{pattern}', union_by_name=True)").fetchone()[0]
+    return duckdb.execute(f"SELECT COUNT(*) FROM read_parquet('{pattern}', union_by_name=True)").fetchone()[0]
