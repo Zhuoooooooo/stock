@@ -15,6 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet
 
 PRICES_DIR = "data/prices"
+ADJ_PATH = "data/adj_factors.parquet"   # 除權息還原因子（date, code, factor）
 
 COLUMNS = ["date", "code", "name", "market", "open", "high", "low", "close", "volume", "amount"]
 
@@ -109,10 +110,63 @@ def upsert(rows):
     return written
 
 
-def load_recent(lookback_trading_days: int) -> pd.DataFrame:
-    """對應原 strategy.load_recent：最近 N 個交易日的所有列。"""
+def existing_dates(start: str, end: str) -> set:
+    """[start, end] 區間內已存在的交易日期集合（缺日偵測用）。"""
     if not has_data():
-        return pd.DataFrame(columns=COLUMNS)
+        return set()
+    pattern = glob_pattern()
+    df = duckdb.sql(f"""
+        SELECT DISTINCT date FROM read_parquet('{pattern}', union_by_name=True)
+        WHERE date BETWEEN '{start}' AND '{end}'
+    """).df()
+    return set(df["date"].tolist())
+
+
+# --- 除權息還原因子 ---
+# 原始價永遠存 raw；讀取時才往前還原：除權息日之前的 OHLC 乘上
+# factor（= 參考價 / 除權息前收盤價），消除除權息跳空對突破/ROC/均線的污染。
+# 今日價格不受影響（因子只套用到除權息日之前的列），名單顯示的收盤仍是實際價。
+
+def upsert_adj_factors(rows) -> int:
+    """rows: list of dict(date, code, factor)。以 (date, code) 為主鍵覆蓋。"""
+    rows = [r for r in rows if r.get("factor") and 0 < r["factor"] != 1.0]
+    if not rows:
+        return 0
+    os.makedirs(os.path.dirname(ADJ_PATH), exist_ok=True)
+    new_df = pd.DataFrame(rows)[["date", "code", "factor"]]
+    if os.path.exists(ADJ_PATH):
+        old_df = pd.read_parquet(ADJ_PATH)
+        merged = pd.concat([old_df, new_df], ignore_index=True)
+        merged = merged.drop_duplicates(subset=["date", "code"], keep="last")
+    else:
+        merged = new_df.drop_duplicates(subset=["date", "code"], keep="last")
+    merged = merged.sort_values(["date", "code"]).reset_index(drop=True)
+    tmp_path = ADJ_PATH + ".tmp"
+    merged.to_parquet(tmp_path, index=False)
+    os.replace(tmp_path, ADJ_PATH)
+    return len(new_df)
+
+
+def _apply_adjustment(df: pd.DataFrame) -> pd.DataFrame:
+    """就地把 df 的 OHLC 還原權息，並保留 raw_close（成交值估算用實際價）。"""
+    df["raw_close"] = df["close"]
+    if df.empty or not os.path.exists(ADJ_PATH):
+        return df
+    factors = pd.read_parquet(ADJ_PATH)
+    lo, hi = df["date"].min(), df["date"].max()
+    # 只需窗格內的除權息事件；窗格之後的事件對所有列等比例縮放，不影響相對比較
+    factors = factors[(factors["date"] > lo) & (factors["date"] <= hi)]
+    for _, f in factors.iterrows():
+        mask = (df["code"] == f["code"]) & (df["date"] < f["date"])
+        if mask.any():
+            df.loc[mask, ["open", "high", "low", "close"]] *= f["factor"]
+    return df
+
+
+def load_recent(lookback_trading_days: int) -> pd.DataFrame:
+    """對應原 strategy.load_recent：最近 N 個交易日的所有列（OHLC 已還原權息）。"""
+    if not has_data():
+        return pd.DataFrame(columns=COLUMNS + ["raw_close"])
     pattern = glob_pattern()
     df = duckdb.sql(f"""
         WITH d AS (
@@ -122,7 +176,7 @@ def load_recent(lookback_trading_days: int) -> pd.DataFrame:
         SELECT p.* FROM read_parquet('{pattern}', union_by_name=True) p
         JOIN d ON p.date = d.date
     """).df()
-    return df
+    return _apply_adjustment(df)
 
 
 def trading_days(limit: int):

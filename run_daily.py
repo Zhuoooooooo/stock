@@ -9,6 +9,7 @@
 
 import sys
 
+import adj
 import fetch
 import strategy
 import accumulation
@@ -22,6 +23,7 @@ def main():
     prev_date = db.latest_date()
     n, data_date = fetch.fetch_all()
     print(f"[fetch] 寫入 {n} 筆，資料日期 = {data_date}")
+    print(f"[adj] 更新除權息因子 {adj.update()} 筆")
     if not data_date:
         print("[stop] 沒抓到任何資料，結束。")
         return 1

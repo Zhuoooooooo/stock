@@ -63,7 +63,7 @@ def run():
 
     latest = df["date"].max()
     if config.ONLY_COMMON_STOCKS:
-        df = df[df["code"].str.fullmatch(r"\d{4}")]
+        df = df[df["code"].map(config.is_common_stock)]
 
     min_history = max(config.MA_LONG, config.ROC_WINDOW,
                       config.RSI_PERIOD, config.TURNOVER_WINDOW) + 1
@@ -82,7 +82,8 @@ def run():
             continue
 
         # --- D. 流動性（先擋掉冷門股，省後續計算）---
-        turnover = (g["close"] * g["volume"]).tail(config.TURNOVER_WINDOW).mean()
+        raw_close = g["raw_close"] if "raw_close" in g else g["close"]
+        turnover = (raw_close * g["volume"]).tail(config.TURNOVER_WINDOW).mean()
         if (close < config.MIN_CLOSE
                 or volume < config.MIN_VOLUME
                 or pd.isna(turnover) or turnover < config.MIN_AVG_TURNOVER):
