@@ -22,6 +22,7 @@
 
 import pandas as pd
 
+import chips
 import config
 import prices
 
@@ -30,8 +31,18 @@ COLUMNS = [
     ("code", "代號"), ("name", "名稱"), ("market", "市場"),
     ("close", "收盤"), ("突破幅度%", "突破幅度%"), ("動能20日%", "動能20日%"),
     ("RSI", "RSI"), ("量比", "量比"), ("均量值(萬)", "均量值(萬)"), ("分數", "分數"),
+    ("支撐", "支撐"), ("距支撐%", "距支撐%"), ("壓力", "壓力"), ("賺賠比", "賺賠比"),
+    ("法人5日(張)", "法人5日(張)"), ("法人連買", "法人連買"),
     ("標記", "標記"),
 ]
+
+
+def resistance_level(prior_highs, breakout_window: int):
+    """下一個壓力：突破窗格之前（21~120 日前）的最高價。
+    prior_highs 為不含今日的 high 序列（舊→新）。無資料或已被突破回 None（創高）。"""
+    older = prior_highs[:-breakout_window] if len(prior_highs) > breakout_window else []
+    older = [h for h in older if h and h > 0]
+    return max(older) if older else None
 
 
 def load_recent(lookback_days: int) -> pd.DataFrame:
@@ -54,10 +65,12 @@ def rsi(close: pd.Series, period: int) -> float:
 
 def run():
     # 需要足夠天數：取所有窗格的最大值再加緩衝
+    # 130 天：壓力位需看突破窗格之前的波段高點，RSI 也需要較長窗格才穩定
     lookback = max(config.BREAKOUT_WINDOW, config.MA_LONG,
                    config.ROC_WINDOW, config.TURNOVER_WINDOW,
-                   config.RSI_PERIOD) + 10
+                   config.RSI_PERIOD, 120) + 10
     df = load_recent(lookback)
+    chip_metrics = chips.metrics_by_code()
     if df.empty:
         return None, []
 
@@ -140,6 +153,22 @@ def run():
                 tags.append("⚠️追高")
 
             final_score = round(base_score + entry_score, 2)
+
+            # --- 支撐 / 壓力 ---
+            # 支撐 = 被突破的前高（回測不破是進場依據）；壓力 = 更早的波段高點
+            support = prior_high
+            resistance = resistance_level(
+                prior["high"].tail(120).tolist(), config.BREAKOUT_WINDOW)
+            if resistance is not None and resistance <= close:
+                resistance = None  # 已突破舊壓力，視為創高、無近壓力
+            rr = (round((resistance - close) / (close - support), 2)
+                  if resistance and close > support else None)
+
+            # --- 籌碼（外資+投信）---
+            cm = chip_metrics.get(code)
+            if cm and cm["ft_streak"] >= 3:
+                tags.append(f"🏦法人連買{cm['ft_streak']}日")
+
             picks.append({
                 "code": code,
                 "name": name,
@@ -151,6 +180,12 @@ def run():
                 "量比": vol_ratio,
                 "均量值(萬)": round(turnover / 1e4),
                 "分數": final_score,
+                "支撐": round(support, 2),
+                "距支撐%": round((close / support - 1) * 100, 2),
+                "壓力": round(resistance, 2) if resistance else "創高",
+                "賺賠比": rr if rr is not None else "—",
+                "法人5日(張)": round(cm["ft_5d"] / 1000) if cm else "—",
+                "法人連買": cm["ft_streak"] if cm else "—",
                 "標記": " ".join(tags),
             })
 

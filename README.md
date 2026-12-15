@@ -75,6 +75,7 @@
 | `report.py` | 輸出名單 | 通用輸出器:名單印到終端機 + 產生 Markdown 檔 |
 | `publish_site.py` | 產生朋友看的網頁 | 讀 `latest_*.md` / `history/*.md` 轉成靜態 HTML,輸出到 `site/`(給 Cloudflare Pages 發佈) |
 | `config.py` | 設定 | 集中所有參數:DB 路徑、API 網址、均線天數、突破窗格、量能倍數、K棒強弱比、防追高門檻、過濾門檻 |
+| `chips.py` | 籌碼資料 | 三大法人買賣超(TWSE T86 + TPEx),存 `data/chips/{YYYY-MM}.parquet`;名單加法人買超/連買欄位。`python chips.py backfill 90` 回補歷史 |
 | `adj.py` | 除權息還原 | 抓除權息計算結果算還原因子存 `data/adj_factors.parquet`,`prices.load_recent()` 讀取時往前還原 OHLC。`python adj.py backfill 10` 回補上市歷史因子(上櫃端點只給最新一日,靠每日累積) |
 | `backfill.py` | 一次性工具 | 用 yfinance 批次補歷史(預設 10 年),不在每日流程裡 |
 | `inspect_db.py` | 檢查工具 | 看歷史資料概況/抽樣/健康檢查,核對資料正確性 |
