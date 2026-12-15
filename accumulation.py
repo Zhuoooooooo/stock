@@ -17,6 +17,7 @@
 import numpy as np
 import pandas as pd
 
+import chips
 import config
 import db
 from strategy import load_recent  # 共用資料載入
@@ -25,6 +26,8 @@ COLUMNS = [
     ("code", "代號"), ("name", "名稱"), ("market", "市場"),
     ("close", "收盤"), ("箱位%", "箱位%"), ("箱寬%", "箱寬%"),
     ("期間漲跌%", "期間漲跌%"), ("均量值(萬)", "均量值(萬)"),
+    ("法人20日(張)", "法人20日(張)"), ("法人佔量%", "法人佔量%"),
+    ("法人連買", "法人連買"),
     ("標記", "標記"),
 ]
 
@@ -45,12 +48,13 @@ def slope(y) -> float:
 def run():
     lookback = config.BOX_WINDOW + config.TURNOVER_WINDOW + 10
     df = load_recent(lookback)
+    chip_metrics = chips.metrics_by_code()
     if df.empty:
         return None, []
 
     latest = df["date"].max()
     if config.ONLY_COMMON_STOCKS:
-        df = df[df["code"].str.fullmatch(r"\d{4}")]
+        df = df[df["code"].map(config.is_common_stock)]
 
     min_history = config.BOX_WINDOW + 1
     half = config.BOX_WINDOW // 2
@@ -68,7 +72,8 @@ def run():
             continue
 
         # 0. 流動性
-        turnover = (g["close"] * g["volume"]).tail(config.TURNOVER_WINDOW).mean()
+        raw_close = g["raw_close"] if "raw_close" in g else g["close"]
+        turnover = (raw_close * g["volume"]).tail(config.TURNOVER_WINDOW).mean()
         if (close < config.MIN_CLOSE or volume < config.MIN_VOLUME
                 or pd.isna(turnover) or turnover < config.MIN_AVG_TURNOVER):
             continue
@@ -109,6 +114,23 @@ def run():
             names = g["name"].dropna()
             name = names.iloc[-1] if not names.empty else code
             pos = (close - box_low) / (box_high - box_low) * 100
+
+            # --- 籌碼與進攻訊號 ---
+            cm = chip_metrics.get(code)
+            vol_20d_total = g["volume"].tail(20).sum()
+            chip_ratio = (round(cm["ft_20d"] / vol_20d_total * 100, 1)
+                          if cm and vol_20d_total else None)
+            tags = []
+            if vol_early > 0 and vol_recent <= vol_early * 0.75:
+                tags.append("🤫量縮蓄勢")
+            if cm and cm["ft_streak"] >= 3:
+                tags.append(f"🏦法人連買{cm['ft_streak']}日")
+            # 準備進攻：貼近箱頂 + 今日放量收紅（量縮整理後的首根攻擊量）
+            open_p = today["open"] if pd.notna(today.get("open")) else close
+            if pos >= 90 and vol_recent > 0 and volume > vol_recent * 1.5 \
+                    and close >= open_p:
+                tags.append("🚀準備進攻")
+
             picks.append({
                 "code": code,
                 "name": name,
@@ -118,7 +140,10 @@ def run():
                 "箱寬%": round(box_range_pct, 1),
                 "期間漲跌%": round(net_pct, 1),
                 "均量值(萬)": round(turnover / 1e4),
-                "標記": "🤫量縮蓄勢" if (vol_early > 0 and vol_recent <= vol_early * 0.75) else "",
+                "法人20日(張)": round(cm["ft_20d"] / 1000) if cm else "—",
+                "法人佔量%": chip_ratio if chip_ratio is not None else "—",
+                "法人連買": cm["ft_streak"] if cm else "—",
+                "標記": " ".join(tags),
             })
 
     picks.sort(key=lambda x: x["箱位%"], reverse=True)

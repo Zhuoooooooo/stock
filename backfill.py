@@ -28,7 +28,7 @@ CHUNK = 80  # 每批下載的代號數
 def list_codes():
     rows = prices.distinct_codes()
     if config.ONLY_COMMON_STOCKS:
-        rows = [(c, m) for c, m in rows if c.isdigit() and len(c) == 4]
+        rows = [(c, m) for c, m in rows if config.is_common_stock(c)]
     return rows
 
 

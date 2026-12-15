@@ -8,13 +8,33 @@ DB_PATH = os.environ.get("DB_PATH", "stocks.db")
 # --- 資料來源 ---
 TWSE_URL = "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL"
 TPEX_URL = "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"
+# 指定日期補抓（缺日回補用）：{date} = YYYYMMDD（TWSE）/ YYYY/MM/DD（TPEx）
+TWSE_DATE_URL = ("https://www.twse.com.tw/rwd/zh/afterTrading/MI_INDEX"
+                 "?date={date}&type=ALLBUT0999&response=json")
+TPEX_DATE_URL = ("https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes"
+                 "?date={date}&type=EW&response=json")
+# 除權息計算結果（還原權息因子 = 參考價 / 除權息前收盤價）
+TWSE_EXRIGHT_URL = ("https://www.twse.com.tw/rwd/zh/exRight/TWT49U"
+                    "?startDate={start}&endDate={end}&response=json")
+TPEX_EXRIGHT_URL = "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"
 HTTP_TIMEOUT = 30
+# 雙市場完整性驗證：任一市場筆數低於門檻視為資料不完整，整批不寫入
+TWSE_MIN_ROWS = 1000
+TPEX_MIN_ROWS = 700
+GAP_FILL_DAYS = 14        # 每次執行往回檢查缺日的範圍（天）
 HTTP_RETRIES = 3          # 官方 API 偶爾會暫時性失敗，失敗後重試次數
 HTTP_RETRY_DELAY = 5      # 每次重試前等待秒數
 
 # --- 選股範圍 ---
-# 只看 4 位數代號的普通股（排除 ETF 00xx、權證、特別股等）。設 False 則全收。
+# 只看普通股（排除 ETF、權證、特別股、TDR 等）。設 False 則全收。
 ONLY_COMMON_STOCKS = True
+
+
+def is_common_stock(code: str) -> bool:
+    """普通股代號判斷：4 位數字、非 0 開頭（00xx 為 ETF/ETN，如 0050）、
+    非 91 開頭（TDR，如 9103）。舊版只用 \\d{4}，0050/0056 會誤入選股池。"""
+    return (len(code) == 4 and code.isdigit()
+            and not code.startswith("0") and not code.startswith("91"))
 
 # --- 動能策略參數 ---
 

@@ -4,6 +4,7 @@
 """
 
 import time
+from datetime import date, timedelta
 
 import requests
 
@@ -92,20 +93,120 @@ def fetch_tpex():
     return rows
 
 
-def fetch_all():
-    """抓上市 + 上櫃，寫入 Parquet，回傳 (筆數, 資料日期)。"""
-    db.init_db()
-    rows = []
-    for source in (fetch_twse, fetch_tpex):
+def _validate(rows, market, min_rows):
+    """單一市場完整性驗證：筆數足夠、全部同一日期。回傳資料日期。"""
+    if len(rows) < min_rows:
+        raise RuntimeError(f"{market} 筆數異常：{len(rows)} < {min_rows}，疑似資料不完整")
+    dates = {r["date"] for r in rows}
+    if len(dates) != 1:
+        raise RuntimeError(f"{market} 日期不一致：{sorted(dates)}")
+    return dates.pop()
+
+
+def fetch_twse_date(iso_date: str):
+    """指定日期上市行情（缺日補抓）。假日回傳空 list。"""
+    payload = _get_json(config.TWSE_DATE_URL.format(date=iso_date.replace("-", "")))
+    for table in payload.get("tables", []):
+        fields = table.get("fields") or []
+        if "證券代號" not in fields or "收盤價" not in fields:
+            continue
+        idx = {name: i for i, name in enumerate(fields)}
+        rows = []
+        for d in table.get("data") or []:
+            rows.append({
+                "date": iso_date,
+                "code": str(d[idx["證券代號"]]).strip(),
+                "name": str(d[idx["證券名稱"]]).strip(),
+                "market": "TWSE",
+                "open": _num(d[idx["開盤價"]]),
+                "high": _num(d[idx["最高價"]]),
+                "low": _num(d[idx["最低價"]]),
+                "close": _num(d[idx["收盤價"]]),
+                "volume": _int(d[idx["成交股數"]]),
+                "amount": _int(d[idx["成交金額"]]),
+            })
+        return [r for r in rows if r["close"] is not None]
+    return []
+
+
+def fetch_tpex_date(iso_date: str):
+    """指定日期上櫃行情（缺日補抓）。假日回傳空 list。"""
+    payload = _get_json(config.TPEX_DATE_URL.format(date=iso_date.replace("-", "/")))
+    for table in payload.get("tables", []):
+        fields = table.get("fields") or []
+        if "代號" not in fields or "收盤" not in fields:
+            continue
+        idx = {name: i for i, name in enumerate(fields)}
+        rows = []
+        for d in table.get("data") or []:
+            rows.append({
+                "date": iso_date,
+                "code": str(d[idx["代號"]]).strip(),
+                "name": str(d[idx["名稱"]]).strip(),
+                "market": "TPEx",
+                "open": _num(d[idx["開盤"]]),
+                "high": _num(d[idx["最高"]]),
+                "low": _num(d[idx["最低"]]),
+                "close": _num(d[idx["收盤"]]),
+                "volume": _int(d[idx["成交股數"]]),
+                "amount": _int(d[idx["成交金額(元)"]]),
+            })
+        return [r for r in rows if r["close"] is not None]
+    return []
+
+
+def _fill_gaps(data_date: str) -> int:
+    """檢查最近 GAP_FILL_DAYS 天內的缺日並補抓。
+
+    舊版只抓最新一天：Actions 掛掉或 API 延遲超過一天，中間交易日永久缺失。
+    平日但兩市場都無資料視為假日跳過；只有單一市場有資料不寫入（避免半套）。
+    """
+    end = date.fromisoformat(data_date)
+    start = end - timedelta(days=config.GAP_FILL_DAYS)
+    have = prices.existing_dates(start.isoformat(), data_date)
+    filled = 0
+    day = start
+    while day < end:
+        day += timedelta(days=1)
+        iso = day.isoformat()
+        if day.weekday() >= 5 or iso in have:
+            continue
         try:
-            rows += source()
-        except Exception as e:  # 單一來源失敗不影響另一個
-            print(f"[warn] {source.__name__} 失敗：{e}")
-    # 只留有收盤價的資料
-    rows = [r for r in rows if r["close"] is not None]
-    n = prices.upsert(rows)
-    data_date = max((r["date"] for r in rows), default=None)
-    return n, data_date
+            twse_rows = fetch_twse_date(iso)
+            tpex_rows = fetch_tpex_date(iso)
+        except Exception as e:
+            print(f"[warn] 缺日補抓 {iso} 失敗：{e}")
+            continue
+        if not twse_rows and not tpex_rows:
+            continue  # 假日
+        if len(twse_rows) < config.TWSE_MIN_ROWS or len(tpex_rows) < config.TPEX_MIN_ROWS:
+            print(f"[warn] {iso} 單一市場資料不完整（上市 {len(twse_rows)}、"
+                  f"上櫃 {len(tpex_rows)}），不寫入")
+            continue
+        filled += prices.upsert(twse_rows + tpex_rows)
+        print(f"[gap-fill] 補上 {iso}：{len(twse_rows) + len(tpex_rows)} 筆")
+    return filled
+
+
+def fetch_all():
+    """抓上市 + 上櫃，驗證完整後寫入 Parquet，回傳 (筆數, 資料日期)。
+
+    任一市場失敗、日期不一致或筆數異常時 raise、不寫入任何資料：
+    舊版會靜默產出半套名單，且隔天因日期相同被 skip，缺的那半永遠補不回來。
+    讓 workflow 失敗（紅燈）比產出錯誤名單好。
+    """
+    db.init_db()
+    twse_rows = [r for r in fetch_twse() if r["close"] is not None]
+    tpex_rows = [r for r in fetch_tpex() if r["close"] is not None]
+    twse_date = _validate(twse_rows, "TWSE", config.TWSE_MIN_ROWS)
+    tpex_date = _validate(tpex_rows, "TPEx", config.TPEX_MIN_ROWS)
+    if twse_date != tpex_date:
+        raise RuntimeError(
+            f"上市/上櫃資料日期不一致（{twse_date} vs {tpex_date}），"
+            "API 尚未同步，本次不寫入，待下次排程重試")
+    n = prices.upsert(twse_rows + tpex_rows)
+    _fill_gaps(twse_date)
+    return n, twse_date
 
 
 if __name__ == "__main__":
