@@ -75,8 +75,8 @@
 | `report.py` | 輸出名單 | 通用輸出器:名單印到終端機 + 產生 Markdown 檔 |
 | `publish_site.py` | 產生朋友看的網頁 | 讀 `latest_*.md` / `history/*.md` 轉成靜態 HTML,輸出到 `site/`(給 Cloudflare Pages 發佈) |
 | `config.py` | 設定 | 集中所有參數:DB 路徑、API 網址、均線天數、突破窗格、量能倍數、K棒強弱比、防追高門檻、過濾門檻 |
-| `chips.py` | 籌碼資料 | 三大法人買賣超(TWSE T86 + TPEx),存 `data/chips/{YYYY-MM}.parquet`;名單加法人買超/連買欄位。`python chips.py backfill 90` 回補歷史 |
-| `adj.py` | 除權息還原 | 抓除權息計算結果算還原因子存 `data/adj_factors.parquet`,`prices.load_recent()` 讀取時往前還原 OHLC。`python adj.py backfill 10` 回補上市歷史因子(上櫃端點只給最新一日,靠每日累積) |
+| `chips.py` | 籌碼資料 | 三大法人買賣超(TWSE T86 + TPEx),存 stocks.db;名單加法人買超/連買欄位。`python chips.py backfill 90` 回補歷史 |
+| `adj.py` | 除權息還原 | 抓除權息計算結果算還原因子存 stocks.db,`prices.load_recent()` 讀取時往前還原 OHLC。`python adj.py backfill 10` 回補上市歷史因子(上櫃端點只給最新一日,靠每日累積) |
 | `backfill.py` | 一次性工具 | 用 yfinance 批次補歷史(預設 10 年),不在每日流程裡 |
 | `inspect_db.py` | 檢查工具 | 看歷史資料概況/抽樣/健康檢查,核對資料正確性 |
 | `notify.py` | (備用) | SMTP 寄信,目前流程未用;要 email 通知再接回 |
@@ -242,7 +242,7 @@ Parquet 檔也可以用任何支援 Parquet 的工具直接打開(例如 [DuckDB
   系統以「歷史資料內最新日期」為準運算,即使晚一天也會在隔日補上,不影響策略正確性;
   若要當天盤後就拿到,可把 `fetch.py` 的端點改為 `www.twse.com.tw` 盤後即時版(屬後續強化)。
 - 股名以該檔最近一次有值者為準,故 yfinance 回補(無股名)不會讓名單出現空白。
-- **還原權息**:價格以原始價儲存,讀取時依 `data/adj_factors.parquet` 往前還原。
+- **還原權息**:價格以原始價儲存,讀取時依 stocks.db 的因子往前還原。
   上市因子可用 `python adj.py backfill 10` 回補歷史;上櫃官方端點只回傳最新一日,
   因子自啟用後每日累積,啟用前的上櫃除權息跳空仍未還原。
 - **資料完整性**:上市/上櫃任一失敗、日期不一致或筆數異常時整批不寫入並讓 workflow 失敗,

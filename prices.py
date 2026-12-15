@@ -15,7 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet
 
 PRICES_DIR = "data/prices"
-ADJ_PATH = "data/adj_factors.parquet"   # 除權息還原因子（date, code, factor）
+# 除權息因子存 stocks.db 的 adj_factors 表（見 db.py）
 
 COLUMNS = ["date", "code", "name", "market", "open", "high", "low", "close", "volume", "amount"]
 
@@ -128,38 +128,23 @@ def existing_dates(start: str, end: str) -> set:
 # 今日價格不受影響（因子只套用到除權息日之前的列），名單顯示的收盤仍是實際價。
 
 def upsert_adj_factors(rows) -> int:
-    """rows: list of dict(date, code, factor)。以 (date, code) 為主鍵覆蓋。"""
-    rows = [r for r in rows if r.get("factor") and 0 < r["factor"] != 1.0]
-    if not rows:
-        return 0
-    os.makedirs(os.path.dirname(ADJ_PATH), exist_ok=True)
-    new_df = pd.DataFrame(rows)[["date", "code", "factor"]]
-    if os.path.exists(ADJ_PATH):
-        old_df = pd.read_parquet(ADJ_PATH)
-        merged = pd.concat([old_df, new_df], ignore_index=True)
-        merged = merged.drop_duplicates(subset=["date", "code"], keep="last")
-    else:
-        merged = new_df.drop_duplicates(subset=["date", "code"], keep="last")
-    merged = merged.sort_values(["date", "code"]).reset_index(drop=True)
-    tmp_path = ADJ_PATH + ".tmp"
-    merged.to_parquet(tmp_path, index=False)
-    os.replace(tmp_path, ADJ_PATH)
-    return len(new_df)
+    """因子存 stocks.db（workflow 本來就會 commit，不需改 git add 清單）。"""
+    import db
+    return db.upsert_adj_factors(rows)
 
 
 def _apply_adjustment(df: pd.DataFrame) -> pd.DataFrame:
     """就地把 df 的 OHLC 還原權息，並保留 raw_close（成交值估算用實際價）。"""
     df["raw_close"] = df["close"]
-    if df.empty or not os.path.exists(ADJ_PATH):
+    if df.empty:
         return df
-    factors = pd.read_parquet(ADJ_PATH)
+    import db
     lo, hi = df["date"].min(), df["date"].max()
     # 只需窗格內的除權息事件；窗格之後的事件對所有列等比例縮放，不影響相對比較
-    factors = factors[(factors["date"] > lo) & (factors["date"] <= hi)]
-    for _, f in factors.iterrows():
-        mask = (df["code"] == f["code"]) & (df["date"] < f["date"])
+    for ex_date, code, factor in db.adj_factors_between(lo, hi):
+        mask = (df["code"] == code) & (df["date"] < ex_date)
         if mask.any():
-            df.loc[mask, ["open", "high", "low", "close"]] *= f["factor"]
+            df.loc[mask, ["open", "high", "low", "close"]] *= factor
     return df
 
 

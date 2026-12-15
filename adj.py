@@ -1,6 +1,6 @@
 """除權息還原因子抓取。
 
-因子 = 除權息參考價 / 除權息前收盤價，存入 data/adj_factors.parquet，
+因子 = 除權息參考價 / 除權息前收盤價，存入 stocks.db 的 adj_factors 表，
 prices.load_recent() 讀取時把除權息日之前的 OHLC 乘上因子往前還原。
 
 來源：
@@ -58,7 +58,17 @@ def _tpex_factors():
 
 
 def update(days: int = 45) -> int:
-    """更新近期因子（上市區間查詢 + 上櫃最新一日）。單一來源失敗只警告。"""
+    """更新近期因子（上市區間查詢 + 上櫃最新一日）。單一來源失敗只警告。
+
+    首次啟用（因子表為空）自動回補上市 10 年歷史，不需手動跑 backfill。
+    """
+    import db
+    if db.adj_earliest_date() is None:
+        print("[adj] 因子表為空，自動回補上市 10 年歷史...")
+        try:
+            backfill(10)
+        except Exception as e:
+            print(f"[warn] 上市因子自動回補失敗：{e}")
     end = date.today()
     start = end - timedelta(days=days)
     total = 0

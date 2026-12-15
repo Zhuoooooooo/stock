@@ -4,7 +4,7 @@
 - 上市：TWSE T86 三大法人買賣超日報
 - 上櫃：TPEx 三大法人買賣明細
 
-存 data/chips/{YYYY-MM}.parquet（按月分割，語義同 prices.py），
+存 stocks.db 的 chip_daily 表，
 欄位：date, code, foreign_net, trust_net, dealer_net, total_net（單位：股）。
 
 用法：
@@ -12,27 +12,13 @@
   python chips.py backfill 90  # 回補最近 90 個曆日（首次啟用建議跑，讓 20 日指標有資料）
 """
 
-import glob
-import os
 import sys
-import time
 from datetime import date, timedelta
 
-import duckdb
 import pandas as pd
-import pyarrow as pa
-import pyarrow.parquet
 
-import config
+import db
 from fetch import _get_json, _int
-
-CHIPS_DIR = "data/chips"
-COLUMNS = ["date", "code", "foreign_net", "trust_net", "dealer_net", "total_net"]
-PA_SCHEMA = pa.schema([
-    ("date", pa.string()), ("code", pa.string()),
-    ("foreign_net", pa.float64()), ("trust_net", pa.float64()),
-    ("dealer_net", pa.float64()), ("total_net", pa.float64()),
-])
 
 TWSE_INSTI_URL = ("https://www.twse.com.tw/rwd/zh/fund/T86"
                   "?date={date}&selectType=ALLBUT0999&response=json")
@@ -83,48 +69,20 @@ def fetch_tpex_insti(iso_date: str):
 
 
 def upsert(rows) -> int:
-    if not rows:
-        return 0
-    os.makedirs(CHIPS_DIR, exist_ok=True)
-    new_df = pd.DataFrame(rows)[COLUMNS]
-    new_df["_yyyymm"] = new_df["date"].str.slice(0, 7)
-    written = 0
-    for yyyymm, group in new_df.groupby("_yyyymm"):
-        group = group.drop(columns="_yyyymm")
-        path = os.path.join(CHIPS_DIR, f"{yyyymm}.parquet")
-        if os.path.exists(path):
-            old_df = pd.read_parquet(path)
-            merged = pd.concat([old_df, group], ignore_index=True)
-            merged = merged.drop_duplicates(subset=["date", "code"], keep="last")
-        else:
-            merged = group.drop_duplicates(subset=["date", "code"], keep="last")
-        merged = merged[COLUMNS].sort_values(["date", "code"]).reset_index(drop=True)
-        tmp_path = path + ".tmp"
-        pa.parquet.write_table(
-            pa.Table.from_pandas(merged, schema=PA_SCHEMA, preserve_index=False),
-            tmp_path, compression="snappy")
-        os.replace(tmp_path, path)
-        written += len(group)
-    return written
-
-
-def _existing_dates(start: str, end: str) -> set:
-    if not glob.glob(os.path.join(CHIPS_DIR, "*.parquet")):
-        return set()
-    pattern = os.path.join(CHIPS_DIR, "*.parquet").replace("\\", "/")
-    df = duckdb.sql(f"""
-        SELECT DISTINCT date FROM read_parquet('{pattern}', union_by_name=True)
-        WHERE date BETWEEN '{start}' AND '{end}'
-    """).df()
-    return set(df["date"].tolist())
+    """存 stocks.db 的 chip_daily 表（workflow 本來就會 commit stocks.db）。"""
+    return db.upsert_chips(rows)
 
 
 def update(end_iso: str, days: int = 14) -> int:
     """補抓 [end-days, end] 內缺的平日法人資料。假日兩市場皆空自動跳過；
     單一市場失敗只警告（籌碼是輔助欄位，不擋選股主流程）。"""
+    # 首次啟用自動回補：歷史不足 45 個交易日時擴大到 90 曆日，
+    # 讓 20 日籌碼指標不用等一個月（一次性，之後只補缺日）
+    if db.chip_day_count() < 45:
+        days = max(days, 90)
     end = date.fromisoformat(end_iso)
     start = end - timedelta(days=days)
-    have = _existing_dates(start.isoformat(), end_iso)
+    have = db.chip_dates_between(start.isoformat(), end_iso)
     total = 0
     day = start
     while day <= end:
@@ -143,29 +101,16 @@ def update(end_iso: str, days: int = 14) -> int:
     return total
 
 
-def load_recent(lookback_trading_days: int) -> pd.DataFrame:
-    if not glob.glob(os.path.join(CHIPS_DIR, "*.parquet")):
-        return pd.DataFrame(columns=COLUMNS)
-    pattern = os.path.join(CHIPS_DIR, "*.parquet").replace("\\", "/")
-    return duckdb.sql(f"""
-        WITH d AS (
-            SELECT DISTINCT date FROM read_parquet('{pattern}', union_by_name=True)
-            ORDER BY date DESC LIMIT {int(lookback_trading_days)}
-        )
-        SELECT c.* FROM read_parquet('{pattern}', union_by_name=True) c
-        JOIN d ON c.date = d.date
-    """).df()
-
-
 def metrics_by_code(lookback: int = 25) -> dict:
     """每檔籌碼指標：外資+投信近 5/20 日累計買超（股）、連買天數。
 
     連買以「外資+投信當日買超 > 0」計，自最新一日往回數。
     資料不足的檔不回傳，呼叫端顯示空白。
     """
-    df = load_recent(lookback)
-    if df.empty:
+    rows = db.chip_recent(lookback)
+    if not rows:
         return {}
+    df = pd.DataFrame(rows, columns=["date", "code", "foreign_net", "trust_net"])
     df["ft_net"] = df["foreign_net"].fillna(0) + df["trust_net"].fillna(0)
     out = {}
     for code, g in df.sort_values("date").groupby("code"):
