@@ -47,6 +47,7 @@ def test_fetch_all_date_mismatch_writes_nothing(monkeypatch):
     written = []
     monkeypatch.setattr(prices, "upsert", lambda rows: written.append(rows))
     monkeypatch.setattr(fetch.db, "init_db", lambda: None)
+    monkeypatch.setattr(fetch.time, "sleep", lambda s: None)  # 跳過同步重試等待
     with pytest.raises(RuntimeError):
         fetch.fetch_all()
     assert written == []
