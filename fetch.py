@@ -197,10 +197,11 @@ def fetch_all():
     """
     db.init_db()
     # 上櫃 API 更新比上市早，清晨排程可能遇到兩邊日期差一天：
-    # 不直接失敗，每 10 分鐘重試、最多等 90 分鐘讓上市 API 同步
+    # 不直接失敗，每 15 分鐘重試、最多等 4 小時讓上市 API 同步
+    # （排程可提前觸發避開 GitHub 延遲，資料沒更新就等到更新為止）
     # （等效於把排程延後，且比改 cron 更穩；workflow 檔案 App 無權限修改）
     last_err = None
-    for attempt in range(1, 10):
+    for attempt in range(1, 17):
         try:
             twse_rows = [r for r in fetch_twse() if r["close"] is not None]
             tpex_rows = [r for r in fetch_tpex() if r["close"] is not None]
@@ -212,10 +213,10 @@ def fetch_all():
             break
         except Exception as e:
             last_err = e
-            if attempt == 9:
+            if attempt == 16:
                 raise
-            print(f"[fetch] 第 {attempt} 次嘗試未同步：{e}，10 分鐘後重試")
-            time.sleep(600)
+            print(f"[fetch] 第 {attempt} 次嘗試未同步：{e}，15 分鐘後重試")
+            time.sleep(900)
     n = prices.upsert(twse_rows + tpex_rows)
     _fill_gaps(twse_date)
     return n, twse_date
