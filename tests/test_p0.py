@@ -48,6 +48,8 @@ def test_fetch_all_date_mismatch_writes_nothing(monkeypatch):
     monkeypatch.setattr(prices, "upsert", lambda rows: written.append(rows))
     monkeypatch.setattr(fetch.db, "init_db", lambda: None)
     monkeypatch.setattr(fetch.time, "sleep", lambda s: None)  # 跳過同步重試等待
+    monkeypatch.setattr(fetch, "fetch_twse_date", lambda d: [])  # 指定日期 API 也未齊
+    monkeypatch.setattr(fetch, "fetch_tpex_date", lambda d: [])
     with pytest.raises(RuntimeError):
         fetch.fetch_all()
     assert written == []

@@ -208,8 +208,20 @@ def fetch_all():
             twse_date = _validate(twse_rows, "TWSE", config.TWSE_MIN_ROWS)
             tpex_date = _validate(tpex_rows, "TPEx", config.TPEX_MIN_ROWS)
             if twse_date != tpex_date:
+                # 「最新」批次 API 常有一邊慢一天，改用指定日期 API 抓較新那天：
+                # 兩邊都抓得到且筆數足夠就直接用，不必等批次同步
+                target = max(twse_date, tpex_date)
+                tw = fetch_twse_date(target)
+                tp = fetch_tpex_date(target)
+                if (len(tw) >= config.TWSE_MIN_ROWS
+                        and len(tp) >= config.TPEX_MIN_ROWS):
+                    print(f"[fetch] 批次日期不一致（{twse_date} vs {tpex_date}），"
+                          f"改用指定日期 API 取得 {target}")
+                    twse_rows, tpex_rows, twse_date = tw, tp, target
+                    break
                 raise RuntimeError(
-                    f"上市/上櫃資料日期不一致（{twse_date} vs {tpex_date}）")
+                    f"上市/上櫃資料日期不一致（{twse_date} vs {tpex_date}），"
+                    f"指定日期 API 亦未齊（上市 {len(tw)}、上櫃 {len(tp)}）")
             break
         except Exception as e:
             last_err = e
